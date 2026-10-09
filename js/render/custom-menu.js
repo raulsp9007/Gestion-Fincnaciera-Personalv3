@@ -5,7 +5,7 @@ const _menuMonth    = {};
 const _menuCharts   = {};
 const _menuSections = {};
 const _menuCols     = {};
-const _menuQuarter  = {};
+const _menuRecent   = {};
 
 // ── Column definitions ────────────────────────────────────
 const _COL_DEFS = [
@@ -23,9 +23,9 @@ function _getSections(menuId) {
   if (!_menuSections[menuId]) {
     try {
       const all = JSON.parse(localStorage.getItem('cashmap_v2_sections') ?? '{}');
-      const def = { bar: true, cat: true, week: true, budget: true, quarter: true, catLimit: 8, inc: false, incLimit: 8 };
+      const def = { bar: true, cat: true, week: true, budget: true, recent: true, catLimit: 8, inc: false, incLimit: 8 };
       _menuSections[menuId] = all[menuId] ? { ...def, ...all[menuId] } : def;
-    } catch { _menuSections[menuId] = { bar: true, cat: true, week: true, budget: true, quarter: true, catLimit: 8, inc: false, incLimit: 8 }; }
+    } catch { _menuSections[menuId] = { bar: true, cat: true, week: true, budget: true, recent: true, catLimit: 8, inc: false, incLimit: 8 }; }
   }
   return _menuSections[menuId];
 }
@@ -172,7 +172,7 @@ function renderCustomMenu(menuId) {
     !sec.inc    && { key: 'inc',    label: 'Ingresos por categoría' },
     !sec.week   && { key: 'week',   label: 'Gastos por semana' },
     !sec.budget && { key: 'budget', label: 'Presupuesto mensual' },
-    sec.quarter === false && { key: 'quarter', label: 'Resumen trimestral' },
+    sec.recent === false && { key: 'recent', label: 'Resumen 3 meses' },
   ].filter(Boolean);
   const hiddenBar = hiddenChips.length
     ? `<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
@@ -259,7 +259,7 @@ function renderCustomMenu(menuId) {
         <canvas id="cm-chart-week-${menuId}" height="160"></canvas>
       </div>` : ''}
     </div>
-    ${_menuQuarterSection(menuId, allTxs, cats, curr, sec)}
+    ${_menuRecentSection(menuId, allTxs, cats, curr, sec)}
     ${_menuBudgetSection(monthTxs, cats, curr, menuId, sec)}
     ${_menuTxTable(menu, monthTxs, cats, curr, fSearch, fType, fCat, fFrom, fTo)}
   `;
@@ -619,117 +619,138 @@ function _fmtCurr(n, curr) {
   return `${(n ?? 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${curr}`;
 }
 
-// ── Resumen trimestral de gastos por categoría ────────────
-const _QUARTER_TOP = 7;
+// ── Resumen de los últimos 3 meses (ingresos y gastos) ────
+const _RECENT_TOP = 7;
 
-// Trimestre inicial: el actual; si no tiene gastos, el último que sí los tenga.
-function _quarterState(menuId, txs = []) {
-  if (!_menuQuarter[menuId]) {
-    const [y, m] = _nowYM().split('-').map(Number);
-    let st = { y, q: Math.ceil(m / 3), all: false };
-    if (!Object.keys(_quarterByCat(txs, st.y, st.q).out).length) {
-      const last = txs.filter(t => t.type === 'exp' && !t.entryType && t.amount > 0 && t.date)
-        .map(t => t.date.slice(0, 7)).sort().pop();
-      if (last) st = { y: +last.slice(0, 4), q: Math.ceil(+last.slice(5, 7) / 3), all: false };
-    }
-    _menuQuarter[menuId] = st;
-  }
-  return _menuQuarter[menuId];
+function _recentState(menuId) {
+  return (_menuRecent[menuId] ??= { kind: 'exp', all: false });
 }
 
-function setMenuQuarter(menuId, q, y) {
-  const st = _quarterState(menuId);
-  if (q != null) st.q = q;
-  if (y != null) st.y = y;
+function setRecentKind(menuId, kind) {
+  const st = _recentState(menuId);
+  st.kind = kind;
   st.all = false;
   renderCustomMenu(menuId);
 }
 
-function toggleQuarterAll(menuId) {
-  const st = _quarterState(menuId);
+function toggleRecentAll(menuId) {
+  const st = _recentState(menuId);
   st.all = !st.all;
   renderCustomMenu(menuId);
 }
 
-// Gasto del trimestre por categoría: { cat: [mes1, mes2, mes3] }
-function _quarterByCat(txs, y, q) {
-  const first = 3 * q - 2;
-  const months = [0, 1, 2].map(i => `${y}-${String(first + i).padStart(2, '0')}`);
-  const out = {};
-  for (const t of txs) {
-    if (t.type !== 'exp' || t.entryType || !(t.amount > 0)) continue;
-    const i = months.indexOf((t.date ?? '').slice(0, 7));
-    if (i < 0) continue;
-    const key = t.category || '';
-    (out[key] ??= [0, 0, 0])[i] += t.amount;
-  }
-  return { out, months };
+// 3 meses consecutivos que terminan en `endYM` (inclusive), p.ej. 2026-09 → [07,08,09]
+function _monthsEnding(endYM, n = 3) {
+  const [y, m] = endYM.split('-').map(Number);
+  return Array.from({ length: n }, (_, i) => {
+    const d = new Date(y, m - 1 - (n - 1 - i), 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
 }
 
-function _menuQuarterSection(menuId, allTxs, cats, curr, sec) {
-  if (sec?.quarter === false) return '';
-  const st = _quarterState(menuId, allTxs);
-  const { y, q } = st;
-  const { out: cur, months } = _quarterByCat(allTxs, y, q);
-  const prevQ = q === 1 ? 4 : q - 1;
-  const prevY = q === 1 ? y - 1 : y;
-  const { out: prev, months: prevMonths } = _quarterByCat(allTxs, prevY, prevQ);
+// Por mes: { inc:[..], exp:[..] } y por categoría de cada tipo: { cat: [m1,m2,m3] }
+function _aggregateMonths(txs, months) {
+  const byMonth = { inc: [0, 0, 0], exp: [0, 0, 0] };
+  const byCat   = { inc: {}, exp: {} };
+  for (const t of txs) {
+    if (t.entryType || !(t.amount > 0) || (t.type !== 'inc' && t.type !== 'exp')) continue;
+    const i = months.indexOf((t.date ?? '').slice(0, 7));
+    if (i < 0) continue;
+    byMonth[t.type][i] += t.amount;
+    (byCat[t.type][t.category || ''] ??= [0, 0, 0])[i] += t.amount;
+  }
+  return { byMonth, byCat };
+}
+
+function _menuRecentSection(menuId, allTxs, cats, curr, sec) {
+  if (sec?.recent === false) return '';
+  const st = _recentState(menuId);
+  const kind = st.kind;
+  const months = _monthsEnding(_nowYM());
+  const prevMonths = _monthsEnding(_monthsEnding(months[0], 2)[0]);
+  const cur  = _aggregateMonths(allTxs, months);
+  const prev = _aggregateMonths(allTxs, prevMonths);
 
   const sum = a => a.reduce((s, n) => s + n, 0);
-  const total = Object.values(cur).reduce((s, a) => s + sum(a), 0);
-  const prevTotal = Object.values(prev).reduce((s, a) => s + sum(a), 0);
-
-  const firstDate = allTxs.map(t => t.date ?? '').filter(Boolean).sort()[0] ?? '';
-  const prevIncomplete = firstDate > prevMonths[0] + '-01';
-  const partialIdx = months.indexOf(_nowYM());
+  const inc = sum(cur.byMonth.inc), exp = sum(cur.byMonth.exp), bal = inc - exp;
+  const prevExp = sum(prev.byMonth.exp);
 
   const monthName = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1, 1)
     .toLocaleDateString('es-ES', { month: 'long' }).replace(/^./, c => c.toUpperCase());
   const fmtN = n => Math.round(n).toLocaleString('es-ES');
   const pctOf = (n, d) => d > 0 ? n / d * 100 : 0;
   const pctTxt = (n, d) => pctOf(n, d).toFixed(1).replace('.', ',');
+  const sign = n => n > 0 ? '+' : n < 0 ? '−' : '';
 
-  const chips = [1, 2, 3, 4].map(n => `<button class="qs-chip${n === q ? ' on' : ''}"
-      onclick="setMenuQuarter(${menuId},${n},null)">T${n}${n === q ? ' ' + y : ''}</button>`).join('');
+  const range = `${monthName(months[0]).slice(0, 3)} – ${monthName(months[2]).slice(0, 3)} ${months[2].slice(0, 4)}`;
   const header = `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-      <h3 style="margin:0">Resumen trimestral</h3>
-      <div style="display:flex;gap:6px;align-items:center">
-        <button class="btn btn-ghost btn-sm" aria-label="Año anterior" onclick="setMenuQuarter(${menuId},null,${y - 1})">‹</button>
-        <button class="btn btn-ghost btn-sm" aria-label="Año siguiente" onclick="setMenuQuarter(${menuId},null,${y + 1})">›</button>
-        <button class="btn-icon" title="Ocultar sección" onclick="toggleMenuSection(${menuId},'quarter')" style="opacity:.6;font-size:.85rem">🙈</button>
-      </div>
-    </div>
-    <div class="qs-chips">${chips}</div>`;
+      <h3 style="margin:0">Últimos 3 meses <span style="font-weight:400;color:var(--text2);font-size:.75rem">· ${range}</span></h3>
+      <button class="btn-icon" title="Ocultar sección" onclick="toggleMenuSection(${menuId},'recent')" style="opacity:.6;font-size:.85rem">🙈</button>
+    </div>`;
 
-  if (!total) {
+  if (!inc && !exp) {
     return `<div class="chart-box" style="margin-bottom:16px">${header}
-      <div class="empty" style="padding:18px 0">Sin gastos en T${q} ${y}.</div></div>`;
+      <div class="empty" style="padding:18px 0">Sin movimientos en los últimos 3 meses.</div></div>`;
   }
 
-  const rows = Object.entries(cur)
-    .map(([key, arr]) => ({ key, arr, tot: sum(arr), prev: sum(prev[key] ?? [0]) }))
+  const dExp = prevExp ? Math.round((exp - prevExp) / prevExp * 100) : null;
+  const dCol = dExp == null || dExp === 0 ? 'var(--text2)' : dExp > 0 ? 'var(--red)' : 'var(--green)';
+  const cards = `<div class="qs-cards">
+      <div class="card green"><div class="label">Ingresos</div>
+        <div class="value" style="font-size:1.05rem">${_fmtCurr(inc, curr)}</div></div>
+      <div class="card red"><div class="label">Gastos</div>
+        <div class="value" style="font-size:1.05rem">${_fmtCurr(exp, curr)}</div>
+        <div style="font-size:.7rem;color:${dCol}">${dExp == null ? 'sin 3 meses previos' : sign(dExp) + Math.abs(dExp) + '% vs 3 meses ant.'}</div></div>
+      <div class="card ${bal >= 0 ? 'blue' : 'red'}"><div class="label">Balance</div>
+        <div class="value" style="font-size:1.05rem">${_fmtCurr(bal, curr)}</div></div>
+      <div class="card"><div class="label">Gasto medio / mes</div>
+        <div class="value" style="font-size:1.05rem;color:var(--text2)">${_fmtCurr(exp / 3, curr)}</div></div>
+    </div>`;
+
+  const partialIdx = months.indexOf(_nowYM());
+  const monthRows = months.map((m, i) => {
+    const mi = cur.byMonth.inc[i], me = cur.byMonth.exp[i], mb = mi - me;
+    return `<tr><td>${monthName(m)}${i === partialIdx ? ' <span style="color:var(--text2)">(parcial)</span>' : ''}</td>
+      <td style="color:var(--green)">${fmtN(mi)}</td><td style="color:var(--red)">${fmtN(me)}</td>
+      <td style="color:${mb >= 0 ? 'var(--green)' : 'var(--red)'}">${sign(mb)}${fmtN(Math.abs(mb))}</td></tr>`;
+  }).join('');
+  const table = `<table class="qs-table">
+      <thead><tr><th></th><th>Ingresos</th><th>Gastos</th><th>Balance</th></tr></thead>
+      <tbody>${monthRows}
+        <tr class="qs-total"><td>Total</td><td style="color:var(--green)">${fmtN(inc)}</td><td style="color:var(--red)">${fmtN(exp)}</td>
+          <td style="color:${bal >= 0 ? 'var(--green)' : 'var(--red)'}">${sign(bal)}${fmtN(Math.abs(bal))}</td></tr>
+      </tbody></table>`;
+
+  // ── Categorías del tipo elegido ──
+  const kindTotal = kind === 'inc' ? inc : exp;
+  const catPrev = prev.byCat[kind];
+  const rows = Object.entries(cur.byCat[kind])
+    .map(([key, arr]) => ({ key, arr, tot: sum(arr), prev: sum(catPrev[key] ?? [0]) }))
     .sort((a, b) => b.tot - a.tot);
-  const shown = st.all ? rows : rows.slice(0, _QUARTER_TOP);
-  const rest  = st.all ? [] : rows.slice(_QUARTER_TOP);
-  const colorOf = key => cats.exp?.[key]?.color ?? '#a9a08a';
-  const labelOf = key => esc(cats.exp?.[key]?.label ?? (key || 'Sin categoría'));
+  const shown = st.all ? rows : rows.slice(0, _RECENT_TOP);
+  const rest  = st.all ? [] : rows.slice(_RECENT_TOP);
+  const catMap = cats[kind] ?? {};
+  const colorOf = key => catMap[key]?.color ?? '#a9a08a';
+  const labelOf = key => esc(catMap[key]?.label ?? (key || 'Sin categoría'));
+  const goodUp = kind === 'inc';
 
   const delta = r => {
-    if (!r.prev) return `<span style="color:var(--text2)">nuevo este trimestre</span>`;
+    if (!r.prev) return `<span style="color:var(--text2)">nuevo en este período</span>`;
     const d = Math.round((r.tot - r.prev) / r.prev * 100);
-    const col = d > 0 ? 'var(--red)' : d < 0 ? 'var(--green)' : 'var(--text2)';
-    return `<span style="color:${col}">${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}% vs T${prevQ}</span>`;
+    const good = goodUp ? d > 0 : d < 0;
+    const col = d === 0 ? 'var(--text2)' : good ? 'var(--green)' : 'var(--red)';
+    return `<span style="color:${col}">${sign(d)}${Math.abs(d)}% vs 3 meses ant.</span>`;
   };
   const opac = [1, .62, .3];
   const monthBar = r => `<div class="qs-mbar">${r.arr.map((n, i) =>
     `<span style="width:${pctOf(n, r.tot)}%;background:${colorOf(r.key)};opacity:${opac[i]}"></span>`).join('')}</div>`;
-
-  const share = shown.map(r => `<span style="width:${pctOf(r.tot, total)}%;background:${colorOf(r.key)}"></span>`).join('')
+  const share = shown.map(r => `<span style="width:${pctOf(r.tot, kindTotal)}%;background:${colorOf(r.key)}"></span>`).join('')
     + (rest.length ? `<span style="flex:1;background:var(--border)"></span>` : '');
+  const legend = months.map((m, i) => `<span><span class="qs-dot" style="background:var(--acc);opacity:${opac[i]}"></span>${monthName(m)}</span>`).join('');
 
   const rowsHtml = shown.map(r => `<div class="qs-row">
       <div class="qs-line"><span><span class="qs-dot" style="background:${colorOf(r.key)}"></span>${labelOf(r.key)}</span><b>${fmtN(r.tot)}</b></div>
-      <div class="qs-sub"><span>${pctTxt(r.tot, total)}% del gasto</span>${delta(r)}</div>
+      <div class="qs-sub"><span>${pctTxt(r.tot, kindTotal)}% del ${kind === 'inc' ? 'ingreso' : 'gasto'}</span>${delta(r)}</div>
       ${monthBar(r)}
     </div>`).join('');
   const restTot = rest.reduce((s, r) => s + r.tot, 0);
@@ -737,35 +758,29 @@ function _menuQuarterSection(menuId, allTxs, cats, curr, sec) {
   if (rest.length) {
     tail = `<div class="qs-row">
       <div class="qs-line"><span><span class="qs-dot" style="background:var(--border)"></span>Otras ${rest.length} categorías</span><b>${fmtN(restTot)}</b></div>
-      <div class="qs-sub"><span>${pctTxt(restTot, total)}% del gasto</span>
-        <a style="color:var(--acc);cursor:pointer" onclick="toggleQuarterAll(${menuId})">ver todas</a></div>
+      <div class="qs-sub"><span>${pctTxt(restTot, kindTotal)}% del ${kind === 'inc' ? 'ingreso' : 'gasto'}</span>
+        <a style="color:var(--acc);cursor:pointer" onclick="toggleRecentAll(${menuId})">ver todas</a></div>
     </div>`;
-  } else if (st.all && rows.length > _QUARTER_TOP) {
-    tail = `<div class="qs-row" style="text-align:center"><a style="color:var(--acc);cursor:pointer;font-size:.78rem" onclick="toggleQuarterAll(${menuId})">ver menos</a></div>`;
+  } else if (st.all && rows.length > _RECENT_TOP) {
+    tail = `<div class="qs-row" style="text-align:center"><a style="color:var(--acc);cursor:pointer;font-size:.78rem" onclick="toggleRecentAll(${menuId})">ver menos</a></div>`;
   }
 
-  const dTot = prevTotal ? Math.round((total - prevTotal) / prevTotal * 100) : null;
-  const dCol = dTot == null || dTot === 0 ? 'var(--text2)' : dTot > 0 ? 'var(--red)' : 'var(--green)';
-  const dTxt = dTot == null ? '—' : (dTot > 0 ? '+' : dTot < 0 ? '−' : '') + Math.abs(dTot) + '%';
-  const legend = months.map((m, i) => `<span><span class="qs-dot" style="background:var(--acc);opacity:${opac[i]}"></span>${monthName(m)}${i === partialIdx ? ' (parcial)' : ''}</span>`).join('');
+  const firstDate = allTxs.map(t => t.date ?? '').filter(Boolean).sort()[0] ?? '';
   let note = '';
-  if (!prevTotal) note = `<div class="qs-note">Sin gastos en T${prevQ}: no hay comparación.</div>`;
-  else if (partialIdx >= 0) note = `<div class="qs-note">T${q} está en curso: el total aún crece y se compara con T${prevQ} completo.</div>`;
-  else if (prevIncomplete) note = `<div class="qs-note">T${prevQ} incompleto: hay datos desde ${esc(firstDate)}. Las variaciones pueden exagerar la subida.</div>`;
+  if (!prevExp && kind === 'exp') note = `<div class="qs-note">No hay gastos en los 3 meses anteriores: no hay comparación.</div>`;
+  else if (firstDate > prevMonths[0] + '-01') note = `<div class="qs-note">Hay datos desde ${esc(firstDate)}: los 3 meses anteriores están incompletos y las variaciones pueden exagerar la subida.</div>`;
 
-  return `<div class="chart-box" style="margin-bottom:16px">${header}
-    <div class="qs-cards">
-      <div class="card"><div class="label">Gasto del trimestre</div>
-        <div class="value" style="font-size:1.05rem;color:var(--red)">${_fmtCurr(total, curr)}</div></div>
-      <div class="card"><div class="label">Vs T${prevQ}</div>
-        <div class="value" style="font-size:1.05rem;color:${dCol}">${dTxt}</div>
-        <div style="font-size:.7rem;color:var(--text2)">T${prevQ}: ${_fmtCurr(prevTotal, curr)}</div></div>
-    </div>
+  const chips = `<div class="qs-chips">
+      <button class="qs-chip${kind === 'exp' ? ' on' : ''}" onclick="setRecentKind(${menuId},'exp')">Gastos por categoría</button>
+      <button class="qs-chip${kind === 'inc' ? ' on' : ''}" onclick="setRecentKind(${menuId},'inc')">Ingresos por categoría</button>
+    </div>`;
+
+  const catBlock = rows.length ? `${chips}
     <div class="qs-share">${share}</div>
     <div class="qs-legend">${legend}</div>
-    <div class="qs-list">${rowsHtml}${tail}</div>
-    ${note}
-  </div>`;
+    <div class="qs-list">${rowsHtml}${tail}</div>` : `${chips}<div class="empty" style="padding:14px 0">Sin ${kind === 'inc' ? 'ingresos' : 'gastos'} en estos 3 meses.</div>`;
+
+  return `<div class="chart-box" style="margin-bottom:16px">${header}${cards}${table}${catBlock}${note}</div>`;
 }
 
 // ── Month tabs ────────────────────────────────────────────

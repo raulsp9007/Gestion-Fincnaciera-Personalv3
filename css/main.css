@@ -403,3 +403,8 @@ body.is-admin #tx-cat-cfg-btn{display:inline-flex}
 .qs-sub{display:flex;justify-content:space-between;font-size:.7rem;color:var(--text2);margin-top:3px;gap:8px}
 .qs-mbar{display:flex;height:4px;border-radius:2px;overflow:hidden;margin-top:5px;background:var(--bg3)}
 .qs-note{font-size:.7rem;color:var(--text2);margin-top:8px}
+.qs-table{width:100%;border-collapse:collapse;font-size:.78rem;margin-bottom:14px}
+.qs-table th{font-weight:500;color:var(--text2);text-align:right;padding:4px 0;font-size:.7rem}
+.qs-table th:first-child,.qs-table td:first-child{text-align:left}
+.qs-table td{text-align:right;padding:6px 0;border-top:1px solid var(--border)}
+.qs-table .qs-total td{font-weight:600}
