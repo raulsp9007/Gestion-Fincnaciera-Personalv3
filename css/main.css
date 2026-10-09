@@ -386,3 +386,20 @@ body.is-admin #tx-cat-cfg-btn{display:inline-flex}
   cursor:pointer;padding:2px 4px;border-radius:6px;transition:.15s;
 }
 .reminder .btn-x:hover{background:var(--bg3);color:var(--text)}
+
+/* ── Resumen trimestral ── */
+.qs-chips{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.qs-chip{padding:5px 12px;border-radius:20px;font-size:.78rem;border:1px solid var(--border);background:var(--bg2);color:var(--text2);cursor:pointer}
+.qs-chip.on{background:var(--acc);border-color:var(--acc);color:var(--accent-text);font-weight:600}
+.qs-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.qs-share{display:flex;height:10px;border-radius:5px;overflow:hidden;margin-bottom:6px}
+.qs-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.7rem;color:var(--text2);margin-bottom:8px}
+.qs-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.qs-list{background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:2px 12px}
+.qs-row{padding:9px 0;border-bottom:1px solid var(--border)}
+.qs-row:last-child{border-bottom:none}
+.qs-line{display:flex;justify-content:space-between;align-items:baseline;font-size:.82rem;gap:8px}
+.qs-line b{font-weight:600}
+.qs-sub{display:flex;justify-content:space-between;font-size:.7rem;color:var(--text2);margin-top:3px;gap:8px}
+.qs-mbar{display:flex;height:4px;border-radius:2px;overflow:hidden;margin-top:5px;background:var(--bg3)}
+.qs-note{font-size:.7rem;color:var(--text2);margin-top:8px}
