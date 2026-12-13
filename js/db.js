@@ -545,7 +545,9 @@ function processRecurringTxs() {
   let changed = false;
 
   // Inicio txs
-  d.inicio.filter(t => t.recurring && t.recurringNext).forEach(t => {
+  // Solo las plantillas originales pueden generar ocurrencias. Las ocurrencias
+  // heredan `recurring`, pero llevan `templateId` y nunca deben iniciar otra serie.
+  d.inicio.filter(t => t.recurring && t.recurringNext && t.templateId == null && !t.recurringPaused && !t._deleted).forEach(t => {
     while (t.recurringNext && t.recurringNext <= today) {
       const due = t.recurringNext;
       const occId = _recurringOccurrenceId(t.id, due);
@@ -562,7 +564,7 @@ function processRecurringTxs() {
   const affectedMenuIds = [];
   for (const m of d.customMenus) {
     let menuChanged = false;
-    m.data.filter(t => t.recurring && t.recurringNext).forEach(t => {
+    m.data.filter(t => t.recurring && t.recurringNext && t.templateId == null && !t.recurringPaused && !t._deleted).forEach(t => {
       while (t.recurringNext && t.recurringNext <= today) {
         const due = t.recurringNext;
         const occId = _recurringOccurrenceId(`${m.id}_${t.id}`, due);
@@ -701,7 +703,7 @@ function getUpcomingReminders() {
 
   const items = [];
   const collect = (tx, menuId, menuName) => {
-    if (!tx.recurring || !tx.recurringNext) return;
+    if (!tx.recurring || !tx.recurringNext || tx.templateId != null || tx.recurringPaused || tx._deleted) return;
     if (tx.recurringNext <= today || tx.recurringNext > limit) return;
     const key = _reminderKey(tx.id, tx.recurringNext);
     if (dismissed.has(key)) return;
